@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#0b0f1a" />
+<title>GTA</title>
+<style>
+  :root{--bs:62px;--gap:8px;--pr:calc(18px + env(safe-area-inset-right,0px));--pb:calc(18px + env(safe-area-inset-bottom,0px))}
+  html,body{margin:0;height:100%;background:#0b0f1a;overflow:hidden;font-family:system-ui,sans-serif;color:#fff;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;overscroll-behavior:none}
+  canvas{display:block}
+  #loading{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0b0f1a;z-index:10;transition:opacity .6s}
+  #loading h1{font-size:44px;letter-spacing:6px;margin:0;background:linear-gradient(90deg,#ff3cac,#2b86c5);-webkit-background-clip:text;color:transparent}
+  #bar{width:260px;height:6px;background:#222;border-radius:3px;margin-top:22px;overflow:hidden}
+  #bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff3cac,#2b86c5)}
+  #hud{position:fixed;left:14px;top:12px;font-size:13px;line-height:1.5;text-shadow:0 1px 3px #000;pointer-events:none}
+  #prompt{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#000a;padding:8px 16px;border-radius:20px;font-size:15px;display:none;pointer-events:none;z-index:4;text-align:center}
+  #speed{position:fixed;right:16px;bottom:14px;font-size:28px;font-weight:700;text-shadow:0 2px 4px #000;display:none;pointer-events:none;z-index:4}
+  #banner{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);font-size:64px;font-weight:800;letter-spacing:8px;text-shadow:0 4px 18px #000;opacity:0;transition:opacity .5s;pointer-events:none;z-index:4}
+  #vitals{position:fixed;left:16px;bottom:16px;font-size:13px;font-weight:700;text-shadow:0 1px 3px #000;pointer-events:none;z-index:4}
+  #hpwrap{width:190px;height:12px;background:#0007;border:1px solid #fff6;border-radius:7px;overflow:hidden}
+  #hp{height:100%;width:100%;background:#43d17a;transition:width .15s linear,background .3s}
+  #wpn{margin-top:7px;letter-spacing:3px;color:#ffd970}
+  #lockhint{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#000a;padding:8px 18px;border-radius:20px;font-size:14px;pointer-events:none;display:none;z-index:4}
+  #cross{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:#fff;opacity:.5;box-shadow:0 0 0 1px #0006;display:none;pointer-events:none;z-index:4}
+  #hurt{position:fixed;inset:0;background:radial-gradient(circle,transparent 35%,#b00 120%);opacity:0;transition:opacity .2s;pointer-events:none;z-index:3}
+  #note{pointer-events:none;z-index:6}
+  #fade{position:fixed;inset:0;background:#000;opacity:0;transition:opacity .7s;pointer-events:none;z-index:8}
+  #bust{position:fixed;left:50%;top:56%;transform:translateX(-50%);width:220px;display:none;z-index:4;text-align:center;font-size:13px;font-weight:700;letter-spacing:2px;text-shadow:0 1px 3px #000;pointer-events:none}
+  #bust i{display:block;height:10px;width:0;margin-top:6px;border-radius:6px;background:#4aa3ff;box-shadow:0 0 0 1px #fff6}
+  /* mission panel + minimap (made in missions.js) */
+  #mBox{position:fixed;right:12px;top:58px;width:230px;background:#000a;padding:10px 12px;border-radius:10px;font-size:13px;line-height:1.45;white-space:pre-line;z-index:4;touch-action:manipulation}
+  #mMap{position:fixed;right:12px;bottom:60px;width:170px;height:170px;border-radius:50%;border:2px solid #fff8;background:#111a;pointer-events:none;z-index:3}
+  /* touch controls */
+  #stick{position:fixed;left:calc(20px + env(safe-area-inset-left,0px));bottom:var(--pb);width:120px;height:120px;border-radius:50%;background:#fff2;border:2px solid #fff4;display:none;touch-action:none;z-index:5}
+  #knob{position:absolute;left:50%;top:50%;width:50px;height:50px;margin:-25px 0 0 -25px;border-radius:50%;background:#fff6;pointer-events:none}
+  .btn{position:fixed;width:var(--bs);height:var(--bs);border-radius:50%;background:#fff3;border:2px solid #fff6;color:#fff;font-weight:700;font-size:13px;letter-spacing:.4px;display:none;align-items:center;justify-content:center;user-select:none;-webkit-user-select:none;touch-action:none;z-index:5;text-shadow:0 1px 2px #000}
+  .btn.on{background:#ffd97066;border-color:#ffd970}
+  #bFire{right:calc(var(--pr) + var(--bs) + var(--gap));bottom:calc(var(--pb) + var(--bs) + var(--gap))}
+  #bAct{right:var(--pr);bottom:calc(var(--pb) + var(--bs) + var(--gap))}
+  #bRun{right:calc(var(--pr) + var(--bs) + var(--gap));bottom:var(--pb)}
+  #bJump{right:var(--pr);bottom:var(--pb)}
+  #bWpn{right:calc(var(--pr) + (var(--bs) + var(--gap)) * 2);bottom:var(--pb);font-size:11px}
+  #bChar{right:calc(var(--pr) + (var(--bs) + var(--gap)) * 2);bottom:calc(var(--pb) + var(--bs) + var(--gap));font-size:11px}
+  body.touch #stick,body.touch .btn{display:flex}
+  body.touch #lockhint{display:none!important}
+  body.touch #hud{left:calc(10px + env(safe-area-inset-left,0px));top:calc(8px + env(safe-area-inset-top,0px));font-size:11px;line-height:1.45;max-width:52vw;background:#0007;padding:6px 9px;border-radius:9px}
+  body.touch #vitals{left:calc(10px + env(safe-area-inset-left,0px));bottom:calc(146px + env(safe-area-inset-bottom,0px));font-size:11px}
+  body.touch #hpwrap{width:130px;height:10px}
+  body.touch #banner{font-size:34px;letter-spacing:4px;width:92%;text-align:center}
+  body.touch #prompt{bottom:calc(var(--bs) * 2 + var(--gap) + 46px);font-size:14px;max-width:82vw}
+  body.touch #speed{right:calc(54px + env(safe-area-inset-right,0px));left:auto;top:calc(12px + env(safe-area-inset-top,0px));bottom:auto;font-size:20px}
+  body.touch #mBox{top:calc(48px + env(safe-area-inset-top,0px));right:calc(8px + env(safe-area-inset-right,0px));width:190px;font-size:11.5px;line-height:1.4;padding:7px 9px}
+  body.touch #mMap{left:calc(12px + env(safe-area-inset-left,0px));right:auto;bottom:calc(188px + env(safe-area-inset-bottom,0px));width:110px;height:110px}
+  /* settings button + panel (top-right corner) */
+  #setBtn{position:fixed;right:12px;top:12px;width:38px;height:38px;border-radius:10px;background:#000b;border:1px solid #fff5;color:#fff;font-size:21px;line-height:1;display:flex;align-items:center;justify-content:center;z-index:7;cursor:pointer;touch-action:manipulation;padding:0}
+  #setBtn:hover{background:#1a2230ee;border-color:#ffd970}
+  #setPanel{position:fixed;right:12px;top:58px;width:min(330px,calc(100vw - 24px));max-height:calc(100vh - 72px);overflow-y:auto;background:#0b0f1af2;border:1px solid #fff3;border-radius:12px;padding:10px 12px 12px;font-size:13px;line-height:1.35;z-index:7;display:none;box-shadow:0 8px 28px #0008;touch-action:pan-y}
+  #setPanel.open{display:block}
+  #setPanel .spHead{display:flex;align-items:center;justify-content:space-between;font-weight:700;font-size:15px;margin-bottom:6px;letter-spacing:.4px}
+  #setPanel .spClose{background:none;border:none;color:#fff;font-size:22px;line-height:1;padding:0 4px;cursor:pointer}
+  #setPanel table{width:100%;border-collapse:collapse}
+  #setPanel td{padding:4px 0;vertical-align:middle}
+  #setPanel td:last-child{text-align:right}
+  #setPanel select{background:#182131;color:#fff;border:1px solid #fff4;border-radius:7px;padding:3px 6px;font-size:12px;min-width:112px;cursor:pointer;touch-action:manipulation}
+  #setPanel select:focus{outline:1px solid #ffd970}
+  #setPanel input[type=range]{width:116px;vertical-align:middle;accent-color:#ffd970}
+  #sSensVal{display:inline-block;min-width:38px;text-align:right;color:#ffd970;font-weight:700}
+  #sFull{width:100%;margin-top:9px;padding:7px 8px;border-radius:8px;background:#1c2a3c;border:1px solid #fff3;color:#fff;font-size:13px;font-weight:700;cursor:pointer;touch-action:manipulation}
+  #sFull:hover{border-color:#ffd970;background:#24374d}
+  #setPanel .spNote{margin-top:7px;font-size:11px;opacity:.65}
+  /* mobile zoom in / out buttons */
+  #zoomCtl{position:fixed;right:calc(12px + env(safe-area-inset-right,0px));top:44%;display:none;flex-direction:column;gap:8px;z-index:6}
+  body.touch #setBtn{right:calc(8px + env(safe-area-inset-right,0px));top:calc(8px + env(safe-area-inset-top,0px))}
+  body.touch #setPanel{right:calc(8px + env(safe-area-inset-right,0px));top:calc(50px + env(safe-area-inset-top,0px))}
+  body.touch #zoomCtl{display:flex}
+  .zbtn{width:42px;height:42px;border-radius:50%;background:#0009;border:2px solid #fff6;color:#fff;font-size:25px;font-weight:700;line-height:1;display:flex;align-items:center;justify-content:center;padding:0;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer}
+  .zbtn.on,.zbtn:active{background:#ffd97055;border-color:#ffd970}
+  @media (max-width:430px),(max-height:430px){
+    .zbtn{width:36px;height:36px;font-size:22px}
+    :root{--bs:52px;--gap:6px}
+    .btn{font-size:11px}
+    #bWpn,#bChar{font-size:9.5px}
+    #stick{left:calc(12px + env(safe-area-inset-left,0px));width:100px;height:100px}
+    #knob{width:42px;height:42px;margin:-21px 0 0 -21px}
+    body.touch #vitals{bottom:calc(126px + env(safe-area-inset-bottom,0px))}
+    body.touch #mMap{width:96px;height:96px;bottom:calc(166px + env(safe-area-inset-bottom,0px))}
+    body.touch #mBox{top:calc(44px + env(safe-area-inset-top,0px))}
+    #setBtn{width:34px;height:34px;font-size:19px}
+  }
+  @media (max-width:600px){
+    body.touch #hud{max-width:44vw;font-size:10.5px}
+    body.touch #mBox{width:172px;font-size:10.5px;padding:6px 8px}
+  }
+</style>
+</head>
+<body>
+<div id="loading"><h1>GTA</h1><div id="bar"><i></i></div><p id="loadtxt">Loading city…</p></div>
+<div id="hud"></div>
+<div id="prompt"></div>
+<div id="speed"></div>
+<div id="banner"></div>
+<div id="hurt"></div>
+<div id="fade"></div>
+<div id="bust">ARRESTING YOU<i></i></div>
+<div id="cross"></div>
+<div id="lockhint">Click here to look around with the mouse  ·  Esc to release</div>
+<div id="vitals"><div id="hpwrap"><div id="hp"></div></div><div id="wpn">FISTS</div></div>
+<div id="stick"><div id="knob"></div></div>
+<div class="btn" id="bFire">FIRE</div>
+<div class="btn" id="bAct">ENTER</div>
+<div class="btn" id="bJump">JUMP</div>
+<div class="btn" id="bRun">RUN</div>
+<div class="btn" id="bWpn">FIST</div>
+<div class="btn" id="bChar">SWAP</div>
+<div id="zoomCtl"><button type="button" class="zbtn" id="zoomIn" aria-label="Zoom in" title="Zoom in">+</button><button type="button" class="zbtn" id="zoomOut" aria-label="Zoom out" title="Zoom out">−</button></div>
+<button type="button" id="setBtn" aria-label="Settings" title="Settings">⚙</button>
+<div id="setPanel" aria-label="Settings">
+  <div class="spHead"><span>Settings</span><button type="button" class="spClose" id="setClose" aria-label="Close settings">×</button></div>
+  <table>
+    <tr><td>Graphics Quality</td><td><select id="sQuality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option><option value="custom">Custom</option></select></td></tr>
+    <tr><td>Resolution</td><td><select id="sRes"><option value="50">50%</option><option value="75">75%</option><option value="100">100%</option></select></td></tr>
+    <tr><td>FPS Limit</td><td><select id="sFps"><option value="30">30</option><option value="60">60</option><option value="90">90</option><option value="120">120</option></select></td></tr>
+    <tr><td>Shadows</td><td><select id="sShadow"><option value="off">Off</option><option value="low">Low</option><option value="high">High</option></select></td></tr>
+    <tr><td>Anti-Aliasing</td><td><select id="sAA"><option value="off">Off</option><option value="fxaa">FXAA</option></select></td></tr>
+    <tr><td>Texture Quality</td><td><select id="sTex"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></td></tr>
+    <tr><td>View Distance</td><td><select id="sView"><option value="near">Near</option><option value="medium">Medium</option><option value="far">Far</option></select></td></tr>
+    <tr><td>Ambient Occlusion</td><td><select id="sAO"><option value="off">Off</option><option value="on">On</option></select></td></tr>
+    <tr><td>Reflections</td><td><select id="sRefl"><option value="off">Off</option><option value="low">Low</option><option value="high">High</option></select></td></tr>
+    <tr><td>Motion Blur</td><td><select id="sBlur"><option value="off">Off</option><option value="on">On</option></select></td></tr>
+    <tr><td>V-Sync</td><td><select id="sVsync"><option value="off">Off</option><option value="on">On</option></select></td></tr>
+    <tr><td>Sensitivity</td><td><input type="range" id="sSens" min="0" max="100" step="1" value="100" aria-label="Sensitivity"><span id="sSensVal">100%</span></td></tr>
+  </table>
+  <button type="button" id="sFull">Enter fullscreen</button>
+  <div class="spNote">Settings are saved on this device.</div>
+</div>
+<script type="importmap">
+{ "imports": {
+  "three": "/libs/three.module.js",
+  "three/examples/jsm/": "/libs/jsm/",
+  "three-mesh-bvh": "/libs/three-mesh-bvh.module.js"
+} }
+</script>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
