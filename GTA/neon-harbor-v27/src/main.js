@@ -31,15 +31,18 @@ function enableTouch() {                 // a touch on a hybrid device (laptop w
 }
 
 /* ---------------- settings (saved on this device) ---------------- */
-const SETTINGS_KEY = 'gta_settings_v2';      // v31: new default look (sky, shiny cars, far view on laptop), so old saved settings start fresh
+const SETTINGS_KEY = 'gta_settings_v3';      // v32: the earlier look is back and a phone starts on Medium, so old saved settings start fresh
 const PRESETS = {
   low:    { resolution: 50,  shadows: 'off',  aa: 'off',  textures: 'low',    view: 'near',   ao: 'off', reflections: 'off',  motionBlur: 'off' },
-  medium: { resolution: 75,  shadows: 'low',  aa: 'fxaa', textures: 'medium', view: 'medium', ao: 'off', reflections: 'low',  motionBlur: 'off' },
-  // v31: better look by default: sky reflections on the cars, and on a laptop the far view too (phones keep the shorter view for speed)
-  high:   { resolution: 100, shadows: 'high', aa: 'fxaa', textures: 'high',   view: isTouch ? 'medium' : 'far', ao: 'off', reflections: 'low', motionBlur: 'off' },
+  medium: { resolution: 75,  shadows: 'low',  aa: isTouch ? 'off' : 'fxaa', textures: 'medium', view: 'medium', ao: 'off', reflections: 'off',  motionBlur: 'off' },
+  high:   { resolution: 100, shadows: 'high', aa: 'fxaa', textures: 'high',   view: 'medium', ao: 'off', reflections: 'off',  motionBlur: 'off' },   // same look as before
   ultra:  { resolution: 100, shadows: 'high', aa: 'fxaa', textures: 'high',   view: 'far',    ao: 'on',  reflections: 'high', motionBlur: 'on' },
 };
-const DEFAULT_SETTINGS = { ...PRESETS.high, quality: 'high', fps: 60, vsync: 'on', sensitivity: 100 };
+// v32: a laptop starts on High (same as before). A phone starts on Medium (no anti-aliasing, low shadows,
+// no reflections) so it plays smoothly; every option can still be raised in the settings panel.
+const DEFAULT_SETTINGS = isTouch
+  ? { ...PRESETS.medium, quality: 'medium', fps: 60, vsync: 'on', sensitivity: 100 }
+  : { ...PRESETS.high, quality: 'high', fps: 60, vsync: 'on', sensitivity: 100 };
 const SETTING_CHOICES = { quality: ['low', 'medium', 'high', 'ultra', 'custom'], resolution: [50, 75, 100], fps: [30, 60, 90, 120], shadows: ['off', 'low', 'high'], aa: ['off', 'fxaa'], textures: ['low', 'medium', 'high'], view: ['near', 'medium', 'far'], ao: ['off', 'on'], reflections: ['off', 'low', 'high'], motionBlur: ['off', 'on'], vsync: ['off', 'on'], sensitivity: null };
 function loadSettings() {
   const s = { ...DEFAULT_SETTINGS };
@@ -58,9 +61,9 @@ function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringif
 const lookSens = () => settings.sensitivity / 100;
 
 /* ---------------- renderer / scene ---------------- */
-const pixelRatio = () => Math.min(devicePixelRatio || 1, isTouch ? 1.25 : 2);  // v31: phones 1.25 (plus the faster automatic step-down below) keep the frame rate up; a laptop uses full sharpness up to 2x
+const pixelRatio = () => Math.min(devicePixelRatio || 1, isTouch ? 1.0 : 2);   // v32: a phone draws at 1x (the screen has 3x pixels, so this is 9x fewer pixels to draw); a laptop keeps full sharpness up to 2x
 let resScale = 1;                                                                 // adaptive resolution: 1 = full quality (only drops if the frame rate is low)
-let resMul = settings.resolution / 100, autoRes = settings.resolution === 100;
+let resMul = settings.resolution / 100, autoRes = isTouch || settings.resolution === 100;
 let resDirty = true, rendererAA = settings.aa !== 'off';
 let post = null, postReset = true, envMap = null;                                 // motion-blur buffers, reflection map
 function createRenderer(aa) {
@@ -69,7 +72,6 @@ function createRenderer(aa) {
   r.shadowMap.type = THREE.PCFSoftShadowMap;
   r.outputColorSpace = THREE.SRGBColorSpace;
   r.toneMapping = THREE.ACESFilmicToneMapping;
-  r.toneMappingExposure = 1.03;                     // v31: slightly brighter, richer colours (not washed out)
   return r;
 }
 let renderer = createRenderer(rendererAA);
@@ -85,11 +87,8 @@ document.body.appendChild(canvas);
 const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
 
 const scene = new THREE.Scene();
-/* v31: soft sky gradient (blue top, pale warm horizon, glowing sun) instead of one flat blue. The fog
-   uses the horizon colour, so far buildings fade into the sky. One cheap mesh that follows the camera. */
-const SKY_HORIZON = 0xcfe2f3, SKY_ZENITH = 0x3a78cf, SKY_GROUND = 0x8fa3b6;
-scene.background = new THREE.Color(SKY_HORIZON);
-scene.fog = new THREE.Fog(SKY_HORIZON, 90, 320);
+scene.background = new THREE.Color(0x9fc4e8);
+scene.fog = new THREE.Fog(0x9fc4e8, 90, 320);
 const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.5, 400);
 
 const hemi = new THREE.HemisphereLight(0xdceaff, 0x556070, 1.55);   // more sky light so the road in shadow stays readable
@@ -103,24 +102,6 @@ const SUN_OFFSET = new THREE.Vector3(40, 70, 25);
 const SUN_DIR = SUN_OFFSET.clone().normalize();
 const SUN_RIGHT = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), SUN_DIR).normalize();
 const SUN_UP = new THREE.Vector3().crossVectors(SUN_DIR, SUN_RIGHT).normalize();
-const skyDome = (() => {
-  const mat = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, toneMapped: true,
-    uniforms: { top: { value: new THREE.Color(SKY_ZENITH) }, horizon: { value: new THREE.Color(SKY_HORIZON) },
-      ground: { value: new THREE.Color(SKY_GROUND) }, sunDir: { value: SUN_DIR.clone() } },
-    vertexShader: 'varying vec3 vDir;\nvoid main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'varying vec3 vDir;\nuniform vec3 top;\nuniform vec3 horizon;\nuniform vec3 ground;\nuniform vec3 sunDir;\nvoid main() {\n'
-      + '  vec3 d = normalize(vDir);\n'
-      + '  vec3 c = mix(horizon, top, pow(smoothstep(0.0, 0.8, d.y), 0.8));\n'
-      + '  c = mix(c, ground, smoothstep(0.0, -0.25, d.y));\n'
-      + '  float s = max(dot(d, sunDir), 0.0);\n'
-      + '  c += vec3(1.0, 0.86, 0.62) * (pow(s, 260.0) * 0.9 + pow(s, 10.0) * 0.06);\n'
-      + '  gl_FragColor = vec4(c, 1.0);\n  #include <tonemapping_fragment>\n  #include <colorspace_fragment>\n}',
-  });
-  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), mat);
-  m.scale.setScalar(10); m.renderOrder = -100; m.frustumCulled = false;
-  scene.add(m); return m;
-})();
 const sun = new THREE.DirectionalLight(0xfff1d6, 2.4);
 sun.castShadow = true;
 sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
@@ -3524,6 +3505,11 @@ function updateNPCs(dt) {
       const hub = (state.spawn2 && Math.abs(pp.x - state.spawn2.x) < Math.abs(pp.x - state.spawn.x)) ? state.spawn2 : state.spawn;
       placeOnSidewalk(r, hub, 25, 60); setMode(n, 'walk', 2);
     }
+    // v32: on a phone, a walker far away is neither moved nor animated (too far to see it clearly, and it costs CPU)
+    if (isTouch && !n.crowd && !n.sitting && !(n.angry > 0) && !n.stay && n.dead <= 0) {
+      const fdx = r.position.x - pp.x, fdz = r.position.z - pp.z;
+      if (fdx * fdx + fdz * fdz > 70 * 70) continue;
+    }
     const down = updateDown(n, dt);
     n.crossCool -= dt;
     let sp = 0;
@@ -4048,7 +4034,8 @@ function applyShadows() {
   }
 }
 function applyTextures() {                    // texture quality = sharpness at an angle (anisotropic filtering)
-  const a = settings.textures === 'low' ? 1 : settings.textures === 'medium' ? 2 : Math.min(16, MAX_ANISO || 16);   // v31: sharper ground and walls at a distance
+  const cap = isTouch ? 4 : 8;                 // v32: a phone needs less filtering work
+  const a = settings.textures === 'low' ? 1 : settings.textures === 'medium' ? 2 : Math.min(cap, MAX_ANISO || cap);
   scene.traverse((o) => {
     if (!o.isMesh && !o.isSkinnedMesh) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
@@ -4095,13 +4082,13 @@ function applyReflections() {
   const r = settings.reflections;
   if (r === 'off') { scene.environment = null; return; }
   scene.environment = buildEnvMap();
-  scene.environmentIntensity = r === 'low' ? 0.22 : 0.8;
+  scene.environmentIntensity = r === 'low' ? 0.35 : 1.0;
 }
 function applySettings() {
   const wantAA = settings.aa !== 'off';
   if (wantAA !== rendererAA) { rendererAA = wantAA; recreateRenderer(); }
   resMul = settings.resolution / 100;
-  autoRes = settings.resolution === 100;      // 100% keeps the automatic step-down on slow devices; 50% / 75% stay fixed
+  autoRes = isTouch || settings.resolution === 100;      // 100% (and every phone setting, v32) keeps the automatic step-down on slow devices; 50% / 75% on a laptop stay fixed
   if (!autoRes) resScale = 1;
   resDirty = true;
   applyShadows(); applyTextures(); applyView(); applyAO(); applyReflections();
@@ -4150,10 +4137,9 @@ function makePost() {
 }
 const _mbPos = new THREE.Vector3(), _mbQuat = new THREE.Quaternion();
 function renderFrame() {
-  // v31: on a phone the shadow map is drawn every second frame only (same look, half the shadow work)
-  if (isTouch) { renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = settings.shadows !== 'off' && (frameNo & 1) === 0; }
+  // v32: on a phone the shadow map is redrawn every third frame only (same look, a third of the shadow work)
+  if (isTouch) { renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = settings.shadows !== 'off' && frameNo % 3 === 0; }
   else renderer.shadowMap.autoUpdate = true;
-  skyDome.position.copy(camera.position);
   if (settings.motionBlur !== 'on') {
     postReset = true;
     renderer.setRenderTarget(null);
@@ -4262,19 +4248,20 @@ initSettingsUI();
    When there is head room for a few seconds, it steps back up to full quality.
    The size change is only marked here and done at the START of the next frame (in the loop, before the
    draw). Changing the canvas size clears it to black, so doing that after a draw showed a black frame. */
-let resAcc = 0, resN = 0, resSlow = 0, resFast = 0;
+let resAcc = 0, resN = 0, resSlow = 0, resFast = 0, resHold = 0;
 function applyResolution() { resDirty = true; }
-function setAutoResolution(on) { autoRes = !!on; if (!autoRes) resScale = 1; resDirty = true; }
+function setAutoResolution(on) { autoRes = isTouch || !!on; if (!autoRes) resScale = 1; resDirty = true; }
 function adaptResolution(rawDt) {
   if (!autoRes || rawDt <= 0 || rawDt > 0.25) return;        // tab switch or loading hitch: ignore
+  if (resHold > 0) { resHold -= rawDt; resAcc = 0; resN = 0; return; }   // skip the few frames right after a size change
   resAcc += rawDt; resN++;
-  const span = isTouch ? 0.6 : 1;              // v31: a phone reacts faster to a slow moment
+  const span = isTouch ? 0.5 : 1;              // v32: a phone reacts to a slow half second
   if (resAcc < span) return;
   const fps = resN / resAcc; resAcc = 0; resN = 0;
   const lowMark = Math.min(48, settings.fps * 0.8), highMark = Math.min(57, settings.fps * 0.95);   // a low FPS limit must not count as "slow"
-  const minScale = isTouch ? 0.5 : 0.6, step = isTouch ? 0.85 : 0.88;
-  if (fps < lowMark && resScale > minScale) { resFast = 0; if (++resSlow >= (isTouch ? 1 : 2)) { resScale = Math.max(minScale, resScale * step); applyResolution(); resSlow = 0; } }
-  else if (fps > highMark && resScale < 1) { resSlow = 0; if (++resFast >= (isTouch ? 8 : 4)) { resScale = Math.min(1, resScale / step); applyResolution(); resFast = 0; } }
+  const minScale = isTouch ? 0.45 : 0.6, step = isTouch ? 0.8 : 0.88;
+  if (fps < lowMark && resScale > minScale) { resFast = 0; if (++resSlow >= (isTouch ? 1 : 2)) { resScale = Math.max(minScale, resScale * step); applyResolution(); resHold = isTouch ? 0.4 : 0.8; resSlow = 0; } }
+  else if (fps > highMark && resScale < 1) { resSlow = 0; if (++resFast >= (isTouch ? 10 : 4)) { resScale = Math.min(1, resScale / step); applyResolution(); resHold = isTouch ? 0.4 : 0.8; resFast = 0; } }
   else { resSlow = 0; resFast = 0; }
 }
 

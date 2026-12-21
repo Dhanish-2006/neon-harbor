@@ -46,7 +46,7 @@ Gameplay fixes (v28):
 UI, settings and fixes (v29):
 - Screen blink fixed: the video showed the whole 3D view going blank for 1-3 frames when the automatic resolution changed. Changing the canvas size clears it, and the game was doing that just AFTER drawing a frame. The size change now happens at the START of the next frame, right before the draw. Window resizing uses the same safe path. Adaptive resolution now compares the frame rate with the chosen FPS limit, so a 30 FPS limit is not treated as a slow device.
 - The visible game name is now "GTA" (page title, loading screen, HUD). The "Tip: hit people..." line is removed from the HUD; wanted stars still show.
-- Settings button (gear) in the top-right corner opens the Settings panel. Everything is saved on the device (browser storage key gta_settings_v2; v31 starts fresh with the new default look).
+- Settings button (gear) in the top-right corner opens the Settings panel. Everything is saved on the device (browser storage key gta_settings_v3 in v32; old saved settings start fresh once).
   Graphics Quality: Low / Medium / High / Ultra are presets (High = the same look as v28; Ultra turns on all effects).
   Resolution: 50% / 75% / 100%. 100% keeps the automatic step-down on slow devices; 50% and 75% stay fixed.
   FPS Limit: 30 / 60 / 90 / 120. V-Sync On applies the FPS limit and keeps the game clock on the same rhythm; V-Sync Off removes the cap (a browser tab is always tied to the screen refresh, so Off cannot exceed the display refresh rate).
@@ -70,8 +70,19 @@ Faster loading (v30):
 - Repeat visits use a new file sw.js (service worker). After the first visit, models and libraries are kept on the device and open almost at once; the page and /src/ code are still checked online first, so a new upload shows at once. This needs HTTPS (Render gives HTTPS). If you replace model files with new ones, change CACHE_VERSION at the top of sw.js (for example gta-load-v31) so old copies are cleared.
 - Note for hosting: upload the whole folder including the new sw.js. The game also works without it; repeat visits are then just as slow as before.
 
-Look, phone speed and seated people (v31):
+Look, phone speed and seated people (v31 - the look changes below are reverted in v32):
 - People sitting on a chair can no longer be pushed or moved. When you walk into a seated person, YOU are pushed back instead (the person and the chair are solid). Cars cannot shift seated people either. (A seated person can still be shot or hit by a fast car; then they stand up and fall, as before.)
 - Better look by default on laptop and phone: a soft sky gradient with a sun glow (replaces the flat blue sky; the fog takes the horizon colour so far buildings fade into the sky), slightly brighter colours with more contrast, sky reflections on car paint and glass (Reflections = Low by default), sharper road and wall textures (anisotropic filtering up to 16x), and on a laptop the default view distance is now Far.
 - The settings storage key is now gta_settings_v2, so a device that used v29/v30 once starts with these new defaults (High preset). Saved settings from v31 on are kept as before. On a phone the High preset keeps the Medium view distance.
 - Phone speed while playing: the render sharpness cap on phones is now 1.25 (was 1.5) and the automatic step-down is faster: it checks every 0.6 s and reacts to the first slow moment, and it can go down to 50% of the resolution (was 60%, and needed 2 slow seconds). The shadow map on a phone is redrawn every second frame only (same look, about half the shadow work). The step-up back to full sharpness is slower on a phone, so it does not jump up and down. The Ultra preset (Ambient Occlusion, High reflections, Motion Blur) stays available for strong devices.
+
+Phone speed and earlier look restored (v32):
+- The v31 look changes are removed: the sky is the earlier flat blue again, the old brightness, no sky reflections by default (Reflections = Off), road and wall textures are filtered like before (up to 8x on laptop), and a laptop again starts with the High preset and the Medium view distance. A laptop looks and plays as in v30.
+- A phone now starts with the Medium preset: Resolution 75%, Shadows Low, Anti-Aliasing Off, Textures Medium, View Medium, Reflections Off, Motion Blur Off. You can still choose High or Ultra in the Settings panel if your phone is strong.
+- Phone drawing cost: the render sharpness cap on phones is now 1.0 (was 1.5 in v30, 1.25 in v31). Phone screens have about 3x pixels per side, so this is about 9x fewer pixels to draw every frame. Anti-Aliasing Off on a phone also removes the 4x edge smoothing pass.
+- Phone shadow map: Low uses 512, High uses 1024, and the shadow map is redrawn every third frame only.
+- Automatic resolution on a phone now starts from the chosen Resolution (50/75/100) and steps down by 20% every 0.5 slow seconds, down to 45% of that. Four frames after each change are skipped so a size change does not count as a slow moment. It steps back up only after 5 fast seconds.
+- People far from the player (more than 70 m) are not moved or animated on a phone (they are too far to see clearly).
+- Texture filtering on a phone is capped at 4x (laptop 8x).
+- People sitting on a chair still cannot be pushed or moved (v31 fix stays).
+- The settings storage key is now gta_settings_v3, so every device starts once with these defaults.
