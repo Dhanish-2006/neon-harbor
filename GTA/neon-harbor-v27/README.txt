@@ -46,7 +46,7 @@ Gameplay fixes (v28):
 UI, settings and fixes (v29):
 - Screen blink fixed: the video showed the whole 3D view going blank for 1-3 frames when the automatic resolution changed. Changing the canvas size clears it, and the game was doing that just AFTER drawing a frame. The size change now happens at the START of the next frame, right before the draw. Window resizing uses the same safe path. Adaptive resolution now compares the frame rate with the chosen FPS limit, so a 30 FPS limit is not treated as a slow device.
 - The visible game name is now "GTA" (page title, loading screen, HUD). The "Tip: hit people..." line is removed from the HUD; wanted stars still show.
-- Settings button (gear) in the top-right corner opens the Settings panel. Everything is saved on the device (browser storage key gta_settings_v1).
+- Settings button (gear) in the top-right corner opens the Settings panel. Everything is saved on the device (browser storage key gta_settings_v2; v31 starts fresh with the new default look).
   Graphics Quality: Low / Medium / High / Ultra are presets (High = the same look as v28; Ultra turns on all effects).
   Resolution: 50% / 75% / 100%. 100% keeps the automatic step-down on slow devices; 50% and 75% stay fixed.
   FPS Limit: 30 / 60 / 90 / 120. V-Sync On applies the FPS limit and keeps the game clock on the same rhythm; V-Sync Off removes the cap (a browser tab is always tied to the screen refresh, so Off cannot exceed the display refresh rate).
@@ -61,3 +61,17 @@ UI, settings and fixes (v29):
   Sensitivity: 0 - 100% (mouse and touch look speed; 100% = v28 speed).
   Enter fullscreen / Exit fullscreen button. Browsers block fullscreen without a user action, so the page also enters fullscreen by itself on the first click, tap or key press. iPhone Safari has no fullscreen for web pages; the button shows "Fullscreen not supported" there.
 - Mobile: the mission info box (money, level, next mission, GPS) now sits in the top-right corner, below the settings button. The camera zoom has two round buttons (hold + to zoom in, hold - to zoom out) on the right side, above the action buttons. Mouse wheel zoom on desktop is unchanged. On narrow phones the mission box and HUD text are made smaller so they do not overlap.
+
+Faster loading (v30):
+- All model files now start downloading at the same time. Before, the 10 cars waited first, and the four big bike files waited until the whole city was built; together that added many seconds.
+- The four motorbike files (about 45% of all model data, 57 MB) no longer hold up the loading screen. They keep downloading in the background. Once the game is open, each bike parks at its usual spot near the start (one every 0.4 s or so, as its file arrives). Everything else (city, people, cars, police, hospital, ambulance, animations) is ready before the loading screen goes away.
+- The loading bar now shows the progress of ALL files together (one steady bar; it no longer restarts at 0% for every file). The loading text shows real steps: Loading city, Building the city, Getting the city ready.
+- The page starts fetching the game code at once (preload hints in index.html).
+- Repeat visits use a new file sw.js (service worker). After the first visit, models and libraries are kept on the device and open almost at once; the page and /src/ code are still checked online first, so a new upload shows at once. This needs HTTPS (Render gives HTTPS). If you replace model files with new ones, change CACHE_VERSION at the top of sw.js (for example gta-load-v31) so old copies are cleared.
+- Note for hosting: upload the whole folder including the new sw.js. The game also works without it; repeat visits are then just as slow as before.
+
+Look, phone speed and seated people (v31):
+- People sitting on a chair can no longer be pushed or moved. When you walk into a seated person, YOU are pushed back instead (the person and the chair are solid). Cars cannot shift seated people either. (A seated person can still be shot or hit by a fast car; then they stand up and fall, as before.)
+- Better look by default on laptop and phone: a soft sky gradient with a sun glow (replaces the flat blue sky; the fog takes the horizon colour so far buildings fade into the sky), slightly brighter colours with more contrast, sky reflections on car paint and glass (Reflections = Low by default), sharper road and wall textures (anisotropic filtering up to 16x), and on a laptop the default view distance is now Far.
+- The settings storage key is now gta_settings_v2, so a device that used v29/v30 once starts with these new defaults (High preset). Saved settings from v31 on are kept as before. On a phone the High preset keeps the Medium view distance.
+- Phone speed while playing: the render sharpness cap on phones is now 1.25 (was 1.5) and the automatic step-down is faster: it checks every 0.6 s and reacts to the first slow moment, and it can go down to 50% of the resolution (was 60%, and needed 2 slow seconds). The shadow map on a phone is redrawn every second frame only (same look, about half the shadow work). The step-up back to full sharpness is slower on a phone, so it does not jump up and down. The Ultra preset (Ambient Occlusion, High reflections, Motion Blur) stays available for strong devices.

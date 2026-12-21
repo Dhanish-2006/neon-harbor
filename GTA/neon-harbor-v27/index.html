@@ -7,6 +7,18 @@
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="theme-color" content="#0b0f1a" />
 <title>GTA</title>
+<!-- v30: start fetching the game code at once, so the model downloads can start sooner -->
+<link rel="modulepreload" href="/src/main.js">
+<link rel="modulepreload" href="/libs/three.module.js">
+<link rel="modulepreload" href="/libs/jsm/loaders/GLTFLoader.js">
+<link rel="modulepreload" href="/libs/jsm/utils/BufferGeometryUtils.js">
+<link rel="modulepreload" href="/libs/jsm/libs/meshopt_decoder.module.js">
+<link rel="modulepreload" href="/libs/three-mesh-bvh.module.js">
+<link rel="modulepreload" href="/src/missions.js">
+<link rel="modulepreload" href="/src/streets.js">
+<link rel="modulepreload" href="/src/audio.js">
+<link rel="modulepreload" href="/src/rigstatic.js">
+<link rel="modulepreload" href="/src/bikes.js">
 <style>
   :root{--bs:62px;--gap:8px;--pr:calc(18px + env(safe-area-inset-right,0px));--pb:calc(18px + env(safe-area-inset-bottom,0px))}
   html,body{margin:0;height:100%;background:#0b0f1a;overflow:hidden;font-family:system-ui,sans-serif;color:#fff;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;overscroll-behavior:none}
@@ -144,5 +156,9 @@
 } }
 </script>
 <script type="module" src="/src/main.js"></script>
+<script>
+  /* v30: remember the game files on this device, so the next visit loads almost at once */
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () {});
+</script>
 </body>
 </html>

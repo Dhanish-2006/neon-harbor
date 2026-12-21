@@ -31,14 +31,15 @@ function enableTouch() {                 // a touch on a hybrid device (laptop w
 }
 
 /* ---------------- settings (saved on this device) ---------------- */
-const SETTINGS_KEY = 'gta_settings_v1';
+const SETTINGS_KEY = 'gta_settings_v2';      // v31: new default look (sky, shiny cars, far view on laptop), so old saved settings start fresh
 const PRESETS = {
   low:    { resolution: 50,  shadows: 'off',  aa: 'off',  textures: 'low',    view: 'near',   ao: 'off', reflections: 'off',  motionBlur: 'off' },
   medium: { resolution: 75,  shadows: 'low',  aa: 'fxaa', textures: 'medium', view: 'medium', ao: 'off', reflections: 'low',  motionBlur: 'off' },
-  high:   { resolution: 100, shadows: 'high', aa: 'fxaa', textures: 'high',   view: 'medium', ao: 'off', reflections: 'off',  motionBlur: 'off' },   // same look as before
+  // v31: better look by default: sky reflections on the cars, and on a laptop the far view too (phones keep the shorter view for speed)
+  high:   { resolution: 100, shadows: 'high', aa: 'fxaa', textures: 'high',   view: isTouch ? 'medium' : 'far', ao: 'off', reflections: 'low', motionBlur: 'off' },
   ultra:  { resolution: 100, shadows: 'high', aa: 'fxaa', textures: 'high',   view: 'far',    ao: 'on',  reflections: 'high', motionBlur: 'on' },
 };
-const DEFAULT_SETTINGS = { quality: 'high', resolution: 100, fps: 60, shadows: 'high', aa: 'fxaa', textures: 'high', view: 'medium', ao: 'off', reflections: 'off', motionBlur: 'off', vsync: 'on', sensitivity: 100 };
+const DEFAULT_SETTINGS = { ...PRESETS.high, quality: 'high', fps: 60, vsync: 'on', sensitivity: 100 };
 const SETTING_CHOICES = { quality: ['low', 'medium', 'high', 'ultra', 'custom'], resolution: [50, 75, 100], fps: [30, 60, 90, 120], shadows: ['off', 'low', 'high'], aa: ['off', 'fxaa'], textures: ['low', 'medium', 'high'], view: ['near', 'medium', 'far'], ao: ['off', 'on'], reflections: ['off', 'low', 'high'], motionBlur: ['off', 'on'], vsync: ['off', 'on'], sensitivity: null };
 function loadSettings() {
   const s = { ...DEFAULT_SETTINGS };
@@ -57,7 +58,7 @@ function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringif
 const lookSens = () => settings.sensitivity / 100;
 
 /* ---------------- renderer / scene ---------------- */
-const pixelRatio = () => Math.min(devicePixelRatio || 1, isTouch ? 1.5 : 2);   // phones: 1.5 keeps the frame rate up
+const pixelRatio = () => Math.min(devicePixelRatio || 1, isTouch ? 1.25 : 2);  // v31: phones 1.25 (plus the faster automatic step-down below) keep the frame rate up; a laptop uses full sharpness up to 2x
 let resScale = 1;                                                                 // adaptive resolution: 1 = full quality (only drops if the frame rate is low)
 let resMul = settings.resolution / 100, autoRes = settings.resolution === 100;
 let resDirty = true, rendererAA = settings.aa !== 'off';
@@ -68,6 +69,7 @@ function createRenderer(aa) {
   r.shadowMap.type = THREE.PCFSoftShadowMap;
   r.outputColorSpace = THREE.SRGBColorSpace;
   r.toneMapping = THREE.ACESFilmicToneMapping;
+  r.toneMappingExposure = 1.03;                     // v31: slightly brighter, richer colours (not washed out)
   return r;
 }
 let renderer = createRenderer(rendererAA);
@@ -83,8 +85,11 @@ document.body.appendChild(canvas);
 const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9fc4e8);
-scene.fog = new THREE.Fog(0x9fc4e8, 90, 320);
+/* v31: soft sky gradient (blue top, pale warm horizon, glowing sun) instead of one flat blue. The fog
+   uses the horizon colour, so far buildings fade into the sky. One cheap mesh that follows the camera. */
+const SKY_HORIZON = 0xcfe2f3, SKY_ZENITH = 0x3a78cf, SKY_GROUND = 0x8fa3b6;
+scene.background = new THREE.Color(SKY_HORIZON);
+scene.fog = new THREE.Fog(SKY_HORIZON, 90, 320);
 const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.5, 400);
 
 const hemi = new THREE.HemisphereLight(0xdceaff, 0x556070, 1.55);   // more sky light so the road in shadow stays readable
@@ -98,6 +103,24 @@ const SUN_OFFSET = new THREE.Vector3(40, 70, 25);
 const SUN_DIR = SUN_OFFSET.clone().normalize();
 const SUN_RIGHT = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), SUN_DIR).normalize();
 const SUN_UP = new THREE.Vector3().crossVectors(SUN_DIR, SUN_RIGHT).normalize();
+const skyDome = (() => {
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, toneMapped: true,
+    uniforms: { top: { value: new THREE.Color(SKY_ZENITH) }, horizon: { value: new THREE.Color(SKY_HORIZON) },
+      ground: { value: new THREE.Color(SKY_GROUND) }, sunDir: { value: SUN_DIR.clone() } },
+    vertexShader: 'varying vec3 vDir;\nvoid main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying vec3 vDir;\nuniform vec3 top;\nuniform vec3 horizon;\nuniform vec3 ground;\nuniform vec3 sunDir;\nvoid main() {\n'
+      + '  vec3 d = normalize(vDir);\n'
+      + '  vec3 c = mix(horizon, top, pow(smoothstep(0.0, 0.8, d.y), 0.8));\n'
+      + '  c = mix(c, ground, smoothstep(0.0, -0.25, d.y));\n'
+      + '  float s = max(dot(d, sunDir), 0.0);\n'
+      + '  c += vec3(1.0, 0.86, 0.62) * (pow(s, 260.0) * 0.9 + pow(s, 10.0) * 0.06);\n'
+      + '  gl_FragColor = vec4(c, 1.0);\n  #include <tonemapping_fragment>\n  #include <colorspace_fragment>\n}',
+  });
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), mat);
+  m.scale.setScalar(10); m.renderOrder = -100; m.frustumCulled = false;
+  scene.add(m); return m;
+})();
 const sun = new THREE.DirectionalLight(0xfff1d6, 2.4);
 sun.castShadow = true;
 sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
@@ -138,8 +161,23 @@ if (window.visualViewport) visualViewport.addEventListener('resize', fit);
 
 /* ---------------- loading ---------------- */
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-const loadGLB = (url, label) => new Promise((res, rej) =>
-  loader.load(url, res, (e) => { if (e.total) $('bar').firstChild.style.width = (e.loaded / e.total * 100) + '%'; $('loadtxt').textContent = label; }, rej));
+/* v30: one progress bar for ALL model files together (they download at the same time), so it moves steadily
+   and does not jump back to 0% every time the next file starts. */
+const LOAD_TOTAL = 132094264;            // size in bytes of all /models files (update this if models are added)
+const loadState = new Map();             // url -> bytes received so far
+let loadShown = 0;
+function loadPercent() {
+  let sum = 0;
+  for (const n of loadState.values()) sum += n;
+  const bar = $('bar');
+  if (bar) { loadShown = Math.max(loadShown, Math.min(0.995, sum / LOAD_TOTAL)); bar.firstChild.style.width = (loadShown * 100).toFixed(1) + '%'; }
+}
+const setLoadText = (t) => { const el = $('loadtxt'); if (el) el.textContent = t; };
+const nextPaint = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));   // let the loading text repaint before heavy work
+const loadGLB = (url, label) => new Promise((res, rej) => {
+  loadState.set(url, 0);
+  loader.load(url, res, (e) => { loadState.set(url, e.loaded); loadPercent(); }, rej);
+});
 
 // Clone a skinned glTF model and point the copy at its own bones.
 function cloneSkinned(source) {
@@ -1458,8 +1496,13 @@ function updateBlood(dt) {
 
 /* ---------------- boot ---------------- */
 (async function boot() {
-  const carGltfs = await Promise.all(CAR_FILES.map((f) => loadGLB(f, 'Loading cars…')).map((p) => p.catch(() => null))).then((a) => a.filter(Boolean));
-  const [city, man, sheruGltf, citizens, policeModel, policeCarModel, hospitalGltf, stationGltf, ambulanceModel, animRun, sheruWalkGltf, sheruRunGltf, crowdGltf, femaleRunGltf, femaleWalkGltf] = await Promise.all([
+  setLoadText('Loading city…');
+  // v30: every file starts downloading at the same time. Before, the cars waited first and the four big bike
+  // files waited until the whole city was built; together that added many seconds to the loading screen.
+  const bikeFiles = BIKE_DEFS.map((d) => loadGLB(d.file, 'Loading bikes…').catch((e) => { console.warn('bike failed', d.id, e); return null; }));
+  const carsP = Promise.all(CAR_FILES.map((f) => loadGLB(f, 'Loading cars…').catch(() => null))).then((a) => a.filter(Boolean));
+  const [carGltfs, city, man, sheruGltf, citizens, policeModel, policeCarModel, hospitalGltf, stationGltf, ambulanceModel, animRun, sheruWalkGltf, sheruRunGltf, crowdGltf, femaleRunGltf, femaleWalkGltf] = await Promise.all([
+    carsP,
     loadGLB('/models/city.glb', 'Loading city…'),
     loadGLB('/models/man.glb', 'Loading characters…'),
     loadGLB(STATIC_CHARS.sheru.file, 'Loading Sheru Bhai…'),
@@ -1477,6 +1520,7 @@ function updateBlood(dt) {
     loadGLB('/models/female-walk.glb', 'Loading female walk animation…').catch(() => null),   // v27: her walk clip
   ]);
   // v27: the female has her own clips: femaleRun = "Running" from female-run.glb, femaleWalk = "Walking_Woman" from female-walk.glb
+  setLoadText('Building the city…'); await nextPaint();
   buildAnimLibrary({ run: animRun, sheruWalk: sheruWalkGltf, sheruRun: sheruRunGltf,
     femaleRun: { gltf: femaleRunGltf, clip: 'Running' }, femaleWalk: { gltf: femaleWalkGltf, clip: 'Walking_Woman' } });
   console.log('character animation clips:', Object.keys(ANIM).join(', '));
@@ -1650,6 +1694,7 @@ function updateBlood(dt) {
   if (!spawn) spawn = new THREE.Vector3(0, 5, 0);
   state.spawn.copy(spawn);
 
+  setLoadText('Getting the city ready…'); await nextPaint();
   // --- player characters (press C to swap) ---
   const manActor = rigMan(man);
   // v22: Sheru Bhai uses the new animated model (walk clip + run clip); the old static rig is only a fallback
@@ -1760,17 +1805,15 @@ function updateBlood(dt) {
     scene.add(a2); state.cars.push(a2);
   }
 
-  // --- motorbikes: one of each parked near the start in each map (walk up and press F) ---
-  const bikeGltfs = await Promise.all(BIKE_DEFS.map((d) => loadGLB(d.file, 'Loading bikes…').catch((e) => { console.warn('bike failed', d.id, e); return null; })));
-  const placeBikes = (center) => BIKE_DEFS.forEach((def, i) => {
-    if (!bikeGltfs[i]) return;
-    const b = buildBike(bikeGltfs[i], def);
+  // --- motorbikes: v30: the four big bike files download in the background and park themselves right after
+  //     the game starts, so they no longer hold up the loading screen (they are about 45% of all model data).
+  const addBike = (gltf, def, i, center) => {
+    const b = buildBike(gltf, def);
     console.log('bike', def.id, 'draw calls', b.drawCalls, 'tyres found', b.tyres, 'wheels', b.wheels.length, 'height', b.height.toFixed(2), 'width', (b.halfWid * 2).toFixed(2));
     const bike = makeBike(def, b);
     bike.userData.parked = true;
     if (placeCar(bike, center, 5 + i * 3, 18 + i * 8)) { scene.add(bike); state.cars.push(bike); bikes.push(bike); }
-  });
-  placeBikes(spawn); placeBikes(spawn2);
+  };
 
   initMissions({ THREE, scene, state, copState, CFG, ROAD, streets, sfx, makeCivilianActor, damageCar, addWanted, removeCops, showBanner,
     note: toast, patients,
@@ -1788,7 +1831,19 @@ function updateBlood(dt) {
     update, keys, enterCar, exitCar, blockedBy, bikes, poseRider, die, reviveAt, REVIVE, bust, updateBusted, makeBike, STATIC_CHARS, officerExit, killNPC, damageCar, blowUpCar, explode, surfaceAt, startCarjack, makeCop, addBlood, amb, patients, dispatchAmbulance, roadCell, roadPath, updateAmbulance, blocked, carStripBlocked, stepCar, ANIM,
     get blood() { return bloodStains; }, get crosswalks() { return crosswalks; }, get walkMeshes() { return walkMeshes; }, get benches() { return benches; }, get npcs() { return state.npcs; } };   // handy for testing from the console
   requestAnimationFrame(loop);
-})().catch((e) => { $('loadtxt').textContent = 'Failed to load: ' + e.message; console.error(e); });
+
+  // v30: park the bikes as their files arrive, one bike at a time, while you can already walk around.
+  // The small gap between bikes keeps the first seconds of play smooth.
+  (async () => {
+    for (let i = 0; i < BIKE_DEFS.length; i++) {
+      const g = await bikeFiles[i];
+      if (!g) continue;
+      await new Promise((r) => setTimeout(r, 400));
+      try { addBike(g, BIKE_DEFS[i], i, spawn); addBike(g, BIKE_DEFS[i], i, spawn2); }
+      catch (e) { console.warn('bike build failed', BIKE_DEFS[i].id, e); }
+    }
+  })();
+})().catch((e) => { setLoadText('Failed to load: ' + e.message); console.error(e); });
 
 function placeNear(obj, center, rMin, rMax) {
   for (let tries = 0; tries < 80; tries++) {
@@ -2737,7 +2792,11 @@ function updatePlayerOnFoot(dt) {
   const hit = pushPersonOutOfCars(p.position, CFG.playerRadius + 0.1);
   if (hit.speed > 7) knockDown(state.player, hit.dx, hit.dz, 4, 1.8);
   if (hit.speed > 4 && state.hitCd <= 0) { state.hitCd = 0.8; damagePlayer((hit.speed - 4) * 3.5); }
-  for (const n of state.npcs) if (!(n.dead > 0)) separatePeople(p.position, n.root.position, 0.45, 0.4, 0.8);
+  // v31: a person sitting on a chair cannot be pushed: the player is pushed away instead
+  for (const n of state.npcs) if (!(n.dead > 0)) {
+    if (n.sitting) separatePeople(n.root.position, p.position, 0.4, 0.45, 1.0);
+    else separatePeople(p.position, n.root.position, 0.45, 0.4, 0.8);
+  }
   for (const o of copState.officers) if (!(o.dead > 0) && o.actor.root.parent) separatePeople(p.position, o.actor.root.position, 0.45, 0.4, 0.8);
 
   // enter nearest car
@@ -3484,7 +3543,7 @@ function updateNPCs(dt) {
       let d = n.heading - r.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); r.rotation.y += d * Math.min(1, dt * 6);
     }
     // cars: a slow bump turns them away, a fast hit is deadly (patrol cars and the AI ambulance never run people down)
-    const hit = pushPersonOutOfCars(r.position, 0.35);
+    const hit = n.sitting ? { speed: 0, dx: 0, dz: 0, car: null } : pushPersonOutOfCars(r.position, 0.35);   // v31: seated people stay on their chair
     const copCar = hit.car && hit.car.userData.police && !hit.car.userData.stolen;
     const safeCar = copCar || (hit.car && hit.car.userData.ambulance && hit.car !== state.inCar);
     if (hit.speed > 3.5 && !down && !(n.stay && !n.gang)) {
@@ -3989,7 +4048,7 @@ function applyShadows() {
   }
 }
 function applyTextures() {                    // texture quality = sharpness at an angle (anisotropic filtering)
-  const a = settings.textures === 'low' ? 1 : settings.textures === 'medium' ? 2 : Math.min(8, MAX_ANISO || 8);
+  const a = settings.textures === 'low' ? 1 : settings.textures === 'medium' ? 2 : Math.min(16, MAX_ANISO || 16);   // v31: sharper ground and walls at a distance
   scene.traverse((o) => {
     if (!o.isMesh && !o.isSkinnedMesh) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
@@ -4036,7 +4095,7 @@ function applyReflections() {
   const r = settings.reflections;
   if (r === 'off') { scene.environment = null; return; }
   scene.environment = buildEnvMap();
-  scene.environmentIntensity = r === 'low' ? 0.35 : 1.0;
+  scene.environmentIntensity = r === 'low' ? 0.22 : 0.8;
 }
 function applySettings() {
   const wantAA = settings.aa !== 'off';
@@ -4091,6 +4150,10 @@ function makePost() {
 }
 const _mbPos = new THREE.Vector3(), _mbQuat = new THREE.Quaternion();
 function renderFrame() {
+  // v31: on a phone the shadow map is drawn every second frame only (same look, half the shadow work)
+  if (isTouch) { renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = settings.shadows !== 'off' && (frameNo & 1) === 0; }
+  else renderer.shadowMap.autoUpdate = true;
+  skyDome.position.copy(camera.position);
   if (settings.motionBlur !== 'on') {
     postReset = true;
     renderer.setRenderTarget(null);
@@ -4205,17 +4268,19 @@ function setAutoResolution(on) { autoRes = !!on; if (!autoRes) resScale = 1; res
 function adaptResolution(rawDt) {
   if (!autoRes || rawDt <= 0 || rawDt > 0.25) return;        // tab switch or loading hitch: ignore
   resAcc += rawDt; resN++;
-  if (resAcc < 1) return;
+  const span = isTouch ? 0.6 : 1;              // v31: a phone reacts faster to a slow moment
+  if (resAcc < span) return;
   const fps = resN / resAcc; resAcc = 0; resN = 0;
   const lowMark = Math.min(48, settings.fps * 0.8), highMark = Math.min(57, settings.fps * 0.95);   // a low FPS limit must not count as "slow"
-  if (fps < lowMark && resScale > 0.6) { resFast = 0; if (++resSlow >= 2) { resScale = Math.max(0.6, resScale * 0.88); applyResolution(); resSlow = 0; } }
-  else if (fps > highMark && resScale < 1) { resSlow = 0; if (++resFast >= 4) { resScale = Math.min(1, resScale / 0.88); applyResolution(); resFast = 0; } }
+  const minScale = isTouch ? 0.5 : 0.6, step = isTouch ? 0.85 : 0.88;
+  if (fps < lowMark && resScale > minScale) { resFast = 0; if (++resSlow >= (isTouch ? 1 : 2)) { resScale = Math.max(minScale, resScale * step); applyResolution(); resSlow = 0; } }
+  else if (fps > highMark && resScale < 1) { resSlow = 0; if (++resFast >= (isTouch ? 8 : 4)) { resScale = Math.min(1, resScale / step); applyResolution(); resFast = 0; } }
   else { resSlow = 0; resFast = 0; }
 }
 
 /* ---------------- main loop ---------------- */
 const clock = new THREE.Clock();
-let lastHud = '', nextFrameAt = 0;
+let lastHud = '', nextFrameAt = 0, frameNo = 0;
 function update(dt) {
   if (state.inCar) {
     // when driving, keep camera yaw gently behind the car (unless you just moved the mouse)
@@ -4230,6 +4295,7 @@ function update(dt) {
 }
 function loop(now) {
   requestAnimationFrame(loop);
+  frameNo++;
   if (settings.vsync === 'on') {                // FPS limit (V-Sync On keeps the game clock on the same rhythm as the screen)
     const interval = 1000 / settings.fps;
     if (now + 2 < nextFrameAt) return;          // skipped frame: do not advance the game clock
